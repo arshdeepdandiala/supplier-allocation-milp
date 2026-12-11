@@ -80,3 +80,12 @@ def test_without_share_and_quality_rules_milp_never_loses_to_baseline() -> None:
     relaxed = replace(inst, alpha=1.0, max_defect_rate={j: 1.0 for j in inst.products})
     baseline_cost = evaluate_allocation(relaxed, cheapest_first(relaxed)).total_cost
     assert solve(relaxed).objective <= baseline_cost + 1e-6
+
+
+def test_lead_time_cost_can_flip_the_choice(tiny_instance) -> None:
+    # A per-unit cost on S1 above its price edge sends the volume to S2 where it fits.
+    base = solve(tiny_instance)
+    costly = replace(tiny_instance, unit_extra={("S1", "P1"): 5.0})
+    result = solve(costly)
+    assert result.objective > base.objective
+    assert _qty(result).get("S1", 0.0) < _qty(base)["S1"]

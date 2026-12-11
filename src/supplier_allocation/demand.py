@@ -14,7 +14,7 @@ Demand in scenario w is ``d_jw = level_j * exp(mu + sigma_j * (sqrt(rho) Z0 + sq
 lognormal, with one common factor Z0 so that items move together as much as they did in history.
 
 Only steady sellers are contract items: an item must have sold in every 28-day window of the
-history, and must not have been out of stock at the whole DC for a week or more in the 8 weeks
+history, and must not have had a week selling under 10% of normal at the whole DC in the 8 weeks
 before the quarter (the engine's level then reads the outage, not demand). Items that come and
 go are bought spot or by promotion, which is outside this model.
 """
@@ -33,7 +33,8 @@ QUARTER_DAYS = 91
 LEVEL_DAYS = 28  # the history forecast: trailing 28-day mean
 HISTORY_DAYS = 728  # two years of weekly forecast origins before the hold-out
 N_ITEMS = 30
-OUTAGE_DAYS = 7  # this many zero days in a row at the DC = a supply outage, not low demand
+OUTAGE_DAYS = 7  # a week selling under OUTAGE_SHARE of normal at the DC = a supply outage
+OUTAGE_SHARE = 0.10
 OUTAGE_LOOKBACK = 56
 SHRINK = 0.5  # weight of the item's own sigma; the rest is the median over items
 OUT_DIR = Path("data/v2")
@@ -81,16 +82,18 @@ def steady_sellers(daily: np.ndarray, end: int, history: int = HISTORY_DAYS) -> 
 
 
 def recent_outage(daily: np.ndarray, end: int, lookback: int = OUTAGE_LOOKBACK) -> np.ndarray:
-    """Mask of items with ``OUTAGE_DAYS`` zero days in a row at the DC in the ``lookback`` days
-    before ``end``. After such an outage the engine's level reads the outage, not demand.
+    """Mask of items that had a supply outage at the DC in the ``lookback`` days before ``end``.
+
+    An outage is any 7-day window selling under ``OUTAGE_SHARE`` of a normal week, where normal
+    is the average of the ``lookback`` days before that. Stray sales of 1 to 4 units (returns,
+    the last cases on a shelf) do not hide it. After an outage the engine's level reads the
+    outage, not demand.
     """
-    zero = np.nan_to_num(daily[:, end - lookback : end]) == 0
-    run = np.zeros(len(daily), dtype=int)
-    longest = np.zeros(len(daily), dtype=int)
-    for day in zero.T:
-        run = np.where(day, run + 1, 0)
-        longest = np.maximum(longest, run)
-    return longest >= OUTAGE_DAYS
+    recent = np.nan_to_num(daily[:, end - lookback : end])
+    normal = np.nanmean(daily[:, end - 2 * lookback : end - lookback], axis=1) * OUTAGE_DAYS
+    kernel = np.ones(OUTAGE_DAYS)
+    weekly = np.stack([np.convolve(row, kernel, mode="valid") for row in recent])
+    return (weekly < OUTAGE_SHARE * normal[:, None]).any(axis=1)
 
 
 def origins(end: int, history: int = HISTORY_DAYS) -> np.ndarray:
@@ -130,6 +133,13 @@ def fit_errors(errors: np.ndarray, shrink: float = SHRINK) -> tuple[float, np.nd
     corr = np.corrcoef(errors)
     rho = float(np.clip(corr[np.triu_indices(len(corr), 1)].mean(), 0.0, 0.99))
     return mu, sigma, rho
+
+
+def engine_std(contract: pd.DataFrame, items: list[str], origin: pd.Timestamp) -> np.ndarray:
+    """The engine's 10-day demand std at ``origin``: the short-horizon uncertainty that safety
+    stock covers between weekly call-offs (not the quarterly spread)."""
+    rows = contract[contract["origin"] == origin].set_index("item_id")
+    return rows.loc[items, "std"].to_numpy()
 
 
 def engine_level(contract: pd.DataFrame, items: list[str], origin: pd.Timestamp) -> np.ndarray:
@@ -202,6 +212,7 @@ def build(
             "mean": first.mean.round(1),
             "q05": first.quantile(0.05).round(1),
             "q95": first.quantile(0.95).round(1),
+            "std10": engine_std(contract, items, pd.Timestamp(quarter_origins[0])).round(2),
         }
     )
     table.attrs.update(mu=mu, rho=rho, origin=str(pd.Timestamp(quarter_origins[0]).date()))

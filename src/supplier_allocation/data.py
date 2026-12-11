@@ -8,7 +8,7 @@ suppliers I, products J, price tiers K_ij, demand d_j, and so on.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +39,7 @@ class Instance:
     tiers: dict[tuple[str, str], list[Tier]]  # K_ij, cheapest tier last
     alpha: float = 0.6  # max share of a product's purchase from one supplier
     beta: float = 1.25  # max purchase as a multiple of demand
+    unit_extra: dict[tuple[str, str], float] = field(default_factory=dict)  # g_ij, v2 only
 
     @property
     def offers(self) -> list[tuple[str, str]]:

@@ -70,7 +70,7 @@ Q_\omega = \sum_{i,j,k} c_{ijk}\, a_{i\omega}\, x_{ijk} + \sum_j \big(c^{s}_j s_
 \begin{aligned}
 &\text{(8) Balance} && \textstyle\sum_{i,k} a_{i\omega} x_{ijk} + s_{j\omega} + u_{j\omega} - e_{j\omega} = d_{j\omega} && \forall j, \omega \\
 &\text{(9) Spot capacity} && s_{j\omega} \le \bar{s}_j && \forall j, \omega \\
-&\text{(10) CVaR} && w_\omega \ge Q_\omega - \eta && \forall \omega
+&\text{(10) CVaR} && w_\omega \ge Q_\omega - \textstyle\sum_j p_j d_{j\omega} - \eta && \forall \omega
 \end{aligned}
 ```
 
@@ -153,6 +153,12 @@ policy), and the expected value of perfect information, EVPI.
   quarter-ahead errors of a simple level forecast over the two history years. That covers 84% (see `data/README.md`).
 - **Contract items are steady sellers without a recent DC outage.** The engine's level reads a DC-wide stock-out as
   low demand.
+
+## Changes after M2
+
+- **CVaR is taken on loss (−profit), not on cost.** See constraint (10) and `docs/v2-results.md`. A high-demand
+  quarter costs more and earns more, so CVaR on cost would hedge against good quarters.
+- **Contract items** use a stricter outage rule (a week under 10% of normal sales). See `docs/v2-results.md`.
 
 ## References
 

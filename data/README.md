@@ -51,15 +51,15 @@ python -m supplier_allocation.suppliers             # suppliers.csv, regions.csv
 | Item | How | Why |
 | --- | --- | --- |
 | Items | Top 30 FOODS_3 items by CA revenue in the year before the hold-out, among steady sellers | Quarterly contracts are for staples |
-| Steady seller | A sale at the CA DC in every 28-day window of the two history years, and no DC-wide outage (7+ zero days in a row) in the 8 weeks before the quarter | After an outage the engine's level reads the outage: FOODS_3_090 had a 30-day DC outage and its level fell from ~16,000 to 2,600 units a quarter |
+| Steady seller | A sale at the CA DC in every 28-day window of the two history years, and no DC-wide outage (a week selling under 10% of normal) in the 8 weeks before the quarter | After an outage the engine's level reads the outage: FOODS_3_090 had a 30-day DC outage (with stray sales of 1 to 4 units) and its level fell from ~16,000 to 2,600 units a quarter |
 | Level | Engine 10-day mean at the quarter's first origin (2015-05-25), × 91/10 | The engine is the demand source for every core repo |
-| Spread | Log error of a quarter-ahead level forecast (trailing 28-day mean × 91), weekly over the two history years; per-item sd shrunk 50% toward the median (0.30) | The engine's 10-day spread scaled to 91 days covered only 33% of hold-out quarters at the 90% level |
-| Bias μ | Mean history log error, 0.086 | Learnt from history only |
-| Correlation ρ | Mean pairwise correlation of the history log errors, 0.14, one common factor | Items move together a little (season, store traffic) |
+| Spread | Log error of a quarter-ahead level forecast (trailing 28-day mean × 91), weekly over the two history years; per-item sd shrunk 50% toward the median | The engine's 10-day spread scaled to 91 days covered only 33% of hold-out quarters at the 90% level |
+| Bias μ | Mean history log error, 0.104 | Learnt from history only |
+| Correlation ρ | Mean pairwise correlation of the history log errors, 0.16, one common factor | Items move together a little (season, store traffic) |
 
 **Hold-out check** (`results/demand_coverage.csv`; 3 quarters × 30 items, nothing from the hold-out used to fit): the
-central 50/80/90% intervals hold 48/77/84% of actual quarters. The model is slightly too narrow, mostly in the quarter
-from 2015-08-24 (70% at 90%). M5 sensitivity widens the spread by 1.5× to test whether that matters.
+central 50/80/90% intervals hold 54/80/90% of actual quarters, with the quarter from 2015-08-24 the weakest (77% at
+90%). M5 sensitivity still widens the spread by 1.5× to test whether it matters.
 
 ### Suppliers (`suppliers.py`, seed 7)
 
@@ -78,6 +78,7 @@ from 2015-08-24 (70% at 90%). M5 sensitivity widens the spread by 1.5× to test 
 | Capacity, tiers | as v1, relative to mean quarterly demand; discounts 3–6% and 6–10% | Grocery discounts are thinner than MRO |
 | Spot price | 1.25 × the item's best list price, capped at 50% of mean demand | Backup supply costs more and is limited |
 | Lost sale | the shelf price (revenue lost; the purchase cost is already in the objective, so the net loss is the margin) | |
+| Lead-time cost $g_{ij}$ | $h_j \cdot SS_{ij} / \bar d_j$ with $SS_{ij} = 1.645\sqrt{(7 + L_i)\sigma_d^2 + \mu_d^2 \sigma_{L_i}^2}$; daily $\sigma_d$ from the engine's 10-day std (`std10`) | Weekly call-offs at 95% cycle service (IOMS ch. 6), cross-checked against `inventory_optimization` in the tests |
 | Leftover | worth 90% of the cheapest contract price at quarter end, minus a quarter of holding (25%/yr) | It sells next quarter, less shrink |
 
-On the base instance a supplier is disrupted in 8–13% of quarters, and in 46% of quarters at least one of the 8 is.
+On the base instance a supplier is disrupted in 7–14% of quarters, and in 45% of quarters at least one of the 8 is.
