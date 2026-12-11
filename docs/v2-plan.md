@@ -42,8 +42,8 @@ and supplier availability are revealed; buy spot or lose sales to cover the gap.
 | $a_{i\omega} \in [0,1]$ | share of supplier $i$'s contracted quantity that arrives in scenario $\omega$ |
 | $c^{s}_j$ | spot price, $(1+\pi)$ times the item's best contract price |
 | $\bar{s}_j$ | spot capacity per quarter |
-| $b_j$ | lost margin per unit short (M5 sell price minus unit cost) |
-| $h_j$ | holding cost per unit left over at quarter end |
+| $b_j$ | revenue lost per unit short (the M5 shelf price; with the purchase cost already in the objective, the net loss is the margin) |
+| $h_j$, $v_j$ | holding cost and salvage value per unit left over at quarter end |
 | $g_{ij}$ | safety-stock cost per unit contracted from $i$, priced by `iopt` from $i$'s lead-time mean and spread |
 | $\lambda \in [0,1]$, $\gamma$ | weight on risk and the CVaR level (γ = 0.95: the worst 5% of quarters) |
 
@@ -57,7 +57,7 @@ $u_{j\omega}$, leftover units $e_{j\omega}$. CVaR helpers: $\eta$ (the value-at-
 Scenario cost: contract units are paid for only when they arrive.
 
 ```math
-Q_\omega = \sum_{i,j,k} c_{ijk}\, a_{i\omega}\, x_{ijk} + \sum_j \big(c^{s}_j s_{j\omega} + b_j u_{j\omega} + h_j e_{j\omega}\big)
+Q_\omega = \sum_{i,j,k} c_{ijk}\, a_{i\omega}\, x_{ijk} + \sum_j \big(c^{s}_j s_{j\omega} + b_j u_{j\omega} + (h_j - v_j)\, e_{j\omega}\big)
 ```
 
 ```math
@@ -141,6 +141,18 @@ policy), and the expected value of perfect information, EVPI.
    to explain).
 3. **Repo name:** keep `supplier-allocation-milp` (recommended: links stay valid, and the model is still a MILP), or
    rename to `risk-aware-sourcing`.
+
+## Changes after M1
+
+- **Lost sales cost the shelf price, not the margin.** The objective already pays for every unit bought, so
+  charging only the margin for a lost unit would make losing a sale cheaper than buying it.
+- **Leftover stock is credited.** Leftover units sell next quarter, so they earn a salvage value $v_j$ (90% of the
+  cheapest contract price) less a quarter of holding. Without the credit the model would under-buy.
+- **Quarterly spread comes from history, not from the engine.** The engine's 10-day spread scaled to 91 days covered
+  only 33% of hold-out quarters at the 90% level. The level still comes from the engine; the spread comes from the
+  quarter-ahead errors of a simple level forecast over the two history years. That covers 84% (see `data/README.md`).
+- **Contract items are steady sellers without a recent DC outage.** The engine's level reads a DC-wide stock-out as
+  low demand.
 
 ## References
 
