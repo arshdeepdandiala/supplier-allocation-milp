@@ -166,6 +166,12 @@ policy), and the expected value of perfect information, EVPI.
   about 36 s.
 - **Two baselines' share caps** are untouched; the two-stage model runs without a cap. M4 compares a cap with CVaR.
 
+## Changes after M4
+
+- **Target 2 is met, for a different reason than expected.** At equal expected profit, CVaR gives better worst
+  quarters than a share cap. It does so by contracting less for low-demand quarters, not by spreading suppliers.
+- **The useful range is λ ≤ 0.5.** Heavier weights overfit the 10 tail scenarios of a 200-scenario sample.
+
 ## References
 
 - Rockafellar, R. T. and Uryasev, S. (2000). Optimization of conditional value-at-risk. *Journal of Risk* 2(3).
