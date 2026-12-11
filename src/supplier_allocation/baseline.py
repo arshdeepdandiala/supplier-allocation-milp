@@ -27,3 +27,39 @@ def cheapest_first(inst: Instance) -> pd.DataFrame:
             rows.append({"supplier": i, "product": j, "qty": qty})
             remaining -= qty
     return pd.DataFrame(rows, columns=["supplier", "product", "qty"])
+
+
+def careful_buyer(inst: Instance) -> pd.DataFrame:
+    """A rule-following buyer: approved suppliers only, cheapest first, share cap respected.
+
+    This is how a careful buyer would apply the rules by hand with a supplier scorecard:
+    1. Approved list: suppliers whose own defect rate meets the product's quality target.
+       If they cannot cover demand, add the next-best suppliers by defect rate.
+    2. Fill demand cheapest list price first, giving no supplier more than alpha of demand.
+    It still ignores fixed costs and discount breaks, which is where the MILP gains.
+    """
+    rows = []
+    for j in inst.products:
+        offered = inst.suppliers_for(j)
+        approved = [i for i in offered if inst.defect_rate[i] <= inst.max_defect_rate[j]]
+        others = sorted(
+            (i for i in offered if i not in approved), key=lambda i: inst.defect_rate[i]
+        )
+        share_limit = inst.alpha * inst.demand[j]
+
+        def room(i: str, j: str = j, share_limit: float = share_limit) -> float:
+            return min(inst.capacity[(i, j)], share_limit)
+
+        while sum(room(i) for i in approved) < inst.demand[j] and others:
+            approved.append(others.pop(0))
+
+        ranked = sorted(approved, key=lambda i: inst.tiers[(i, j)][0].unit_price)
+        remaining = inst.demand[j]
+        for i in ranked:
+            if remaining <= 0:
+                break
+            moq = inst.tiers[(i, j)][0].min_qty
+            qty = max(min(room(i), remaining), moq)
+            rows.append({"supplier": i, "product": j, "qty": qty})
+            remaining -= qty
+    return pd.DataFrame(rows, columns=["supplier", "product", "qty"])

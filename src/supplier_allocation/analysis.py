@@ -6,7 +6,7 @@ numbers are directly comparable.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pandas as pd
 
@@ -82,3 +82,100 @@ def evaluate_allocation(inst: Instance, alloc: pd.DataFrame) -> Evaluation:
                 )
 
     return Evaluation(purchase, fixed, holding, violations)
+
+
+# --- Comparison and sensitivity -------------------------------------------------------
+
+POLICIES = ("Cheapest first", "Careful buyer", "MILP")
+
+
+def compare_policies(inst: Instance) -> pd.DataFrame:
+    """Score the two baselines and the MILP on one instance, one row per policy."""
+    from supplier_allocation.baseline import careful_buyer, cheapest_first
+    from supplier_allocation.solve import solve
+
+    result = solve(inst)
+    allocations = {
+        "Cheapest first": cheapest_first(inst),
+        "Careful buyer": careful_buyer(inst),
+        "MILP": result.allocation,
+    }
+    rows = []
+    for name, alloc in allocations.items():
+        ev = evaluate_allocation(inst, alloc)
+        rows.append(
+            {
+                "policy": name,
+                "total_cost": ev.total_cost,
+                "purchase_cost": ev.purchase_cost,
+                "fixed_cost": ev.fixed_cost,
+                "holding_cost": ev.holding_cost,
+                "suppliers_used": alloc.loc[alloc["qty"] > TOL, "supplier"].nunique(),
+                "rules_broken": len(ev.violations),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def sweep(inst: Instance, param: str, values: list[float]) -> pd.DataFrame:
+    """Re-solve with one parameter changed: "alpha" (share cap) or "quality" (target)."""
+    from supplier_allocation.baseline import careful_buyer
+    from supplier_allocation.solve import solve
+
+    rows = []
+    for v in values:
+        if param == "alpha":
+            variant = replace(inst, alpha=v)
+        elif param == "quality":
+            variant = replace(inst, max_defect_rate={j: v for j in inst.products})
+        else:
+            raise ValueError(f"unknown parameter {param!r}")
+        result = solve(variant)
+        careful = evaluate_allocation(variant, careful_buyer(variant))
+        rows.append(
+            {
+                param: v,
+                "milp_cost": result.objective,
+                "careful_cost": careful.total_cost if careful.feasible else None,
+                "milp_suppliers": len(result.suppliers_used),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+ALPHAS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.45, 0.4]
+QUALITY_TARGETS = [0.025, 0.03, 0.035, 0.04, 0.05]
+
+
+def main() -> None:
+    """Regenerate every number and chart in the README from data/raw."""
+    from pathlib import Path
+
+    from supplier_allocation.data import load_instance
+    from supplier_allocation.plots import plot_comparison, plot_share_cap
+
+    inst = load_instance(Path("data/raw"))
+    results, figures = Path("results"), Path("docs/figures")
+    results.mkdir(exist_ok=True)
+    figures.mkdir(parents=True, exist_ok=True)
+
+    table = compare_policies(inst)
+    alpha_df = sweep(inst, "alpha", ALPHAS)
+    quality_df = sweep(inst, "quality", QUALITY_TARGETS)
+    table.round(2).to_csv(results / "comparison.csv", index=False)
+    alpha_df.round({"milp_cost": 2, "careful_cost": 2}).to_csv(
+        results / "sweep_share_cap.csv", index=False
+    )
+    quality_df.round({"milp_cost": 2, "careful_cost": 2}).to_csv(
+        results / "sweep_quality.csv", index=False
+    )
+    plot_comparison(table, figures / "policy_comparison.png")
+    plot_share_cap(alpha_df, inst.alpha, figures / "share_cap_sweep.png")
+
+    print(table.round(0).to_string(index=False))
+    print(alpha_df.round({"milp_cost": 0, "careful_cost": 0}).to_string(index=False))
+    print(quality_df.round({"milp_cost": 0, "careful_cost": 0}).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
