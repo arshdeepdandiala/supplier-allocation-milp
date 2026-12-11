@@ -6,6 +6,9 @@
 
 Order allocation across suppliers with quantity discounts, capacity and risk limits, formulated as a mixed-integer program.
 
+> **v2 in progress:** risk-aware sourcing with uncertain demand and supplier disruptions, a two-stage stochastic
+> MILP with CVaR. See the [v2 plan](docs/v2-plan.md).
+
 ## 1. Business problem
 
 A mid-size industrial distributor buys several product families from a pool of approved suppliers each purchasing cycle. Suppliers offer all-units quantity discounts (a bigger order lowers the price of every unit), but each has limited capacity, a minimum order quantity, a fixed cost to place and manage an order, and a different defect rate. Buyers today send most volume to whoever quotes the lowest unit price, which leaves money on the table at the discount breaks and concentrates risk in one supplier.
