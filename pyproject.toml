@@ -15,6 +15,7 @@ dependencies = [
     "pandas>=2.1",
     "pyomo>=6.7",
     "highspy>=1.7",
+    "scipy>=1.11",
     "matplotlib>=3.8",
 ]
 
@@ -24,6 +25,12 @@ dev = [
     "ruff>=0.6",
     "pre-commit>=3.7",
 ]
+engine = [
+    "inventory-optimization @ git+https://github.com/arshdeepdandiala/inventory-optimization",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/supplier_allocation"]
