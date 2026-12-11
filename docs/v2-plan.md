@@ -160,6 +160,12 @@ policy), and the expected value of perfect information, EVPI.
   quarter costs more and earns more, so CVaR on cost would hedge against good quarters.
 - **Contract items** use a stricter outage rule (a week under 10% of normal sales). See `docs/v2-results.md`.
 
+## Changes after M3
+
+- **N = 200 scenarios.** The out-of-sample cost stops improving there (`docs/v2-results.md`), and the solve takes
+  about 36 s.
+- **Two baselines' share caps** are untouched; the two-stage model runs without a cap. M4 compares a cap with CVaR.
+
 ## References
 
 - Rockafellar, R. T. and Uryasev, S. (2000). Optimization of conditional value-at-risk. *Journal of Risk* 2(3).

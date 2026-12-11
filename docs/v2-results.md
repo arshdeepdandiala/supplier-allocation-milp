@@ -41,3 +41,50 @@ Each milestone adds a section. All policies are scored on the same 10,000 out-of
 - **The outage filter in M1 missed FOODS_3_090.** Stray sales of 1 to 4 units hid its 30-day DC outage from a
   "7 zero days in a row" rule. The rule is now "a week selling under 10% of normal". Five of the 30 items were swapped. Hold-out
   coverage of the 50/80/90% intervals went from 48/77/84% to 54/80/90%.
+
+## M3: two-stage stochastic model
+
+`python -m supplier_allocation.saa` (about 16 minutes) → `results/v2_saa_stability.csv`, `v2_two_stage.csv`,
+`v2_vss_evpi.csv`
+
+**How many scenarios?** Five independent samples were solved at each size, and every solution was scored on the same
+10,000 out-of-sample quarters.
+
+| Scenarios N | In-sample objective (mean ± sd) | Out-of-sample cost (mean ± sd) | Solve time |
+| ---: | ---: | ---: | ---: |
+| 50 | $284.7K ± 5.1K | $284.21K ± 0.09K | 7 s |
+| 100 | $285.6K ± 5.8K | $284.00K ± 0.13K | 12 s |
+| 200 | $282.3K ± 4.2K | $283.93K ± 0.08K | 36 s |
+| 400 | $281.7K ± 1.5K | $283.90K ± 0.14K | 95 s |
+
+The out-of-sample cost stops improving at N = 200, and the five solutions there are within $0.1K of each other, so
+N = 200 is used from here on. The in-sample objective is the noisy number. Its spread is $4K, so one sample can make
+the model look $5K better or worse than it is. Every result below is out of sample for that reason.
+
+**The two-stage policy vs the baselines** (N = 200, 10,000 out-of-sample quarters):
+
+| Policy | Expected cost | Expected profit | Profit in the worst 5% | Fill rate | Suppliers | Units contracted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Careful buyer (50% cap) | $291.9K | $99.9K | $59.4K | 92.4% | 7 | 146.9K |
+| EV MILP | $286.2K | $105.6K | $65.7K | 92.1% | 6 | 145.4K |
+| EV MILP + 50% cap | $289.7K | $102.1K | $62.7K | 92.3% | 6 | 145.5K |
+| **Two-stage SAA** | **$283.9K** | **$107.9K** | $64.5K | **92.7%** | 4 | 157.4K |
+
+| Measure | Value | Meaning |
+| --- | ---: | --- |
+| VSS | $2.3K per quarter (0.8%) | What modelling the uncertainty is worth over planning on the mean |
+| EVPI | $16.1K per quarter (5.8%) | What knowing demand and deliveries in advance would be worth |
+
+**Findings**
+
+1. **The stochastic model wins, but modestly.** It is $2.3K a quarter (0.8%) cheaper than the EV plan and $7.9K
+   (2.7%) cheaper than the careful buyer, with a higher fill rate. A small VSS is the honest result here: with spot
+   supply and leftovers that keep 90% of their value, a mean-based plan is not far off.
+2. **It hedges by buying more, not by spreading.** It contracts 8% more units than the EV plan (157K vs 145K) from
+   4 suppliers instead of 6. It relies on cheap volume and the salvage value of leftovers ($40.9K of credit vs
+   $28.7K) to cut spot buys and lost sales. That makes the salvage assumption important: M5 tests it.
+3. **The risk-neutral model gives up a little tail.** Its worst 5% of quarters earn $64.5K against the EV plan's
+   $65.7K. Trading some expected profit back for the tail is M4's job.
+4. **Information is worth 7 times more than optimisation here.** EVPI ($16.1K) is seven times VSS ($2.3K). A
+   better quarterly forecast, or a contract that can be adjusted mid-quarter, is worth far more than a smarter
+   solver. This links back to the forecasting engine.
