@@ -1,0 +1,4 @@
+policy,total_cost,purchase_cost,fixed_cost,holding_cost,suppliers_used,rules_broken
+Cheapest first,621307.5,618207.5,3100.0,0.0,2,8
+Careful buyer,708465.1,706165.1,2300.0,0.0,2,0
+MILP,663158.81,657758.81,5400.0,0.0,4,0
