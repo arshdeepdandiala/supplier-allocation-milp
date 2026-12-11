@@ -7,7 +7,7 @@
 Order allocation across suppliers with quantity discounts, capacity and risk limits, formulated as a mixed-integer program.
 
 > **v2 in progress:** risk-aware sourcing with uncertain demand and supplier disruptions, a two-stage stochastic
-> MILP with CVaR. See the [v2 plan](docs/v2-plan.md).
+> MILP with CVaR. See the [v2 plan](docs/v2-plan.md) and [results so far](docs/v2-results.md).
 
 ## 1. Business problem
 

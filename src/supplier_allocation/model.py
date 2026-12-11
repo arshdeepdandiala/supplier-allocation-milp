@@ -52,24 +52,34 @@ def build_model(inst: Instance) -> pyo.ConcreteModel:
     m.y = pyo.Var(m.I, domain=pyo.Binary)  # 1 if supplier i is used
     m.e = pyo.Var(m.J, domain=pyo.NonNegativeReals)  # units bought beyond demand
 
+    # Index maps, built once. Scanning every (i, j, k) key inside each constraint made the
+    # build quadratic in the number of offers (fine for v1's 21 offers, slow for v2's 157).
+    tiers_of = {(i, j): range(len(inst.tiers[(i, j)])) for (i, j) in inst.offers}
+    suppliers_of = {j: inst.suppliers_for(j) for j in inst.products}
+
     def bought(m, i, j):
         """Total units of product j from supplier i, over all tiers."""
-        return sum(m.x[i, j, k] for (ii, jj, k) in m.IJK if ii == i and jj == j)
+        return sum(m.x[i, j, k] for k in tiers_of[(i, j)])
 
     def total_bought(m, j):
         return m.d[j] + m.e[j]
 
     m.purchase_cost = pyo.Expression(expr=sum(m.c[key] * m.x[key] for key in m.IJK))
+    # v2: g_ij, the safety-stock cost of a unit sourced from supplier i (zero in v1)
+    m.lead_time_cost = pyo.Expression(
+        expr=sum(inst.unit_extra.get((i, j), 0.0) * m.x[i, j, k] for (i, j, k) in m.IJK)
+    )
     m.fixed_cost = pyo.Expression(expr=sum(m.f[i] * m.y[i] for i in m.I))
     m.holding_cost = pyo.Expression(expr=sum(m.h[j] * m.e[j] for j in m.J))
-    m.obj = pyo.Objective(expr=m.purchase_cost + m.fixed_cost + m.holding_cost, sense=pyo.minimize)
+    m.obj = pyo.Objective(
+        expr=m.purchase_cost + m.lead_time_cost + m.fixed_cost + m.holding_cost,
+        sense=pyo.minimize,
+    )
 
     # (1) Demand: buy demand plus any deliberate excess
     m.demand = pyo.Constraint(
         m.J,
-        rule=lambda m, j: (
-            sum(bought(m, i, jj) for (i, jj) in m.IJ if jj == j) == total_bought(m, j)
-        ),
+        rule=lambda m, j: sum(bought(m, i, j) for i in suppliers_of[j]) == total_bought(m, j),
     )
     # (1b) Over-buy limit
     m.overbuy = pyo.Constraint(m.J, rule=lambda m, j: m.e[j] <= (m.beta - 1) * m.d[j])
@@ -79,7 +89,7 @@ def build_model(inst: Instance) -> pyo.ConcreteModel:
     # (3) One tier per supplier-product order
     m.one_tier = pyo.Constraint(
         m.IJ,
-        rule=lambda m, i, j: sum(m.z[i, j, k] for (ii, jj, k) in m.IJK if (ii, jj) == (i, j)) <= 1,
+        rule=lambda m, i, j: sum(m.z[i, j, k] for k in tiers_of[(i, j)]) <= 1,
     )
     # (4) Capacity
     m.capacity = pyo.Constraint(m.IJ, rule=lambda m, i, j: bought(m, i, j) <= m.cap[i, j])
@@ -93,8 +103,7 @@ def build_model(inst: Instance) -> pyo.ConcreteModel:
     m.quality = pyo.Constraint(
         m.J,
         rule=lambda m, j: (
-            sum(m.q[i] * bought(m, i, jj) for (i, jj) in m.IJ if jj == j)
-            <= m.qbar[j] * total_bought(m, j)
+            sum(m.q[i] * bought(m, i, j) for i in suppliers_of[j]) <= m.qbar[j] * total_bought(m, j)
         ),
     )
     return m

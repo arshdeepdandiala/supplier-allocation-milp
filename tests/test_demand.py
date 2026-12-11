@@ -68,18 +68,19 @@ def test_steady_sellers_drop_items_with_a_gap_or_missing_days():
     assert dm.steady_sellers(daily, end, history=800).tolist() == [True, False, False]
 
 
-def test_recent_outage_flags_a_week_of_zeros_before_the_quarter():
-    daily = np.ones((3, 200))
-    daily[1, 190:197] = 0  # 7 zero days in a row: outage
-    daily[2, 180:186] = 0  # 6 zero days: just a slow week
-    assert dm.recent_outage(daily, end=200).tolist() == [False, True, False]
+def test_recent_outage_flags_a_dead_week_even_with_stray_sales():
+    daily = np.full((4, 200), 100.0)
+    daily[1, 190:197] = [0, 0, 1, 0, 3, 0, 4]  # 8 units in a week vs 700 normal: outage
+    daily[2, 180:186] = 0  # 6 dead days: the 7-day window still sells 100
+    daily[3, 150:200] = 60.0  # demand fell 40%, but that is demand, not an outage
+    assert dm.recent_outage(daily, end=200).tolist() == [False, True, False, False]
 
 
 def test_select_items_ranks_steady_sellers_by_revenue():
     daily = np.ones((3, 900))
     daily[0] *= 10
     daily[1] *= 20
-    daily[1, 880:890] = 0  # top seller, but out of stock just before the quarter
+    daily[1, 880:890] = 0  # top seller, but out of stock at the DC just before the quarter
     top = dm.select_items(daily, price=np.array([1.0, 1.0, 1.0]), end=900, n=2)
     assert top.tolist() == [0, 2]
 

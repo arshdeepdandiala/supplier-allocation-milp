@@ -43,6 +43,7 @@ class RiskInstance:
     spot_price: dict[str, float]
     spot_capacity: dict[str, float]
     salvage: dict[str, float]  # value of a leftover unit at quarter end
+    std10: dict[str, float] = field(default_factory=dict)  # engine 10-day std, for g_ij
     partial: tuple[float, float] = (0.0, 0.6)  # share delivered when disrupted ~ U(lo, hi)
     regions: list[str] = field(default_factory=list)
 
@@ -234,6 +235,7 @@ def load_risk_instance(in_dir: Path = OUT_DIR) -> RiskInstance:
         lead_time_mean=sup["lead_time_mean"].astype(float).to_dict(),
         lead_time_sd=sup["lead_time_sd"].astype(float).to_dict(),
         price=items["price"].astype(float).to_dict(),
+        std10=items["std10"].astype(float).to_dict() if "std10" in items else {},
         spot_price=cost["spot_price"].astype(float).to_dict(),
         spot_capacity=cost["spot_capacity"].astype(float).to_dict(),
         salvage=cost["salvage"].astype(float).to_dict(),
