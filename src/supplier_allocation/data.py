@@ -51,7 +51,8 @@ class Instance:
 
 def tier_for_quantity(tiers: list[Tier], qty: float) -> Tier | None:
     """Return the cheapest tier whose range contains `qty`, or None below the MOQ."""
-    matching = [t for t in tiers if t.min_qty <= qty <= t.max_qty]
+    tol = 1e-6 * max(1.0, qty)  # solver output can sit a hair outside a bound
+    matching = [t for t in tiers if t.min_qty - tol <= qty <= t.max_qty + tol]
     return min(matching, key=lambda t: t.unit_price) if matching else None
 
 
