@@ -95,3 +95,77 @@ def plot_share_cap(sweep_df: pd.DataFrame, base_alpha: float, path: Path) -> Non
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+def plot_frontier(table: pd.DataFrame, baselines: pd.DataFrame, path: Path) -> None:
+    """Expected profit vs worst-5% profit: the CVaR sweep, the share-cap sweep, the baselines.
+
+    Up and to the right is better. Each line runs from no protection to a lot of it.
+    """
+    fig, ax = plt.subplots(figsize=(8, 4.6), dpi=200)
+    for family, color, key, fmt in (
+        ("CVaR", BLUE, "lam", "λ={:g}"),
+        ("Share cap", ORANGE, "alpha", "cap {:.0%}"),
+    ):
+        t = table[table["family"] == family].sort_values("exp_profit")
+        ax.plot(
+            t["exp_profit"] / 1e3,
+            t["worst5_profit"] / 1e3,
+            color=color,
+            linewidth=2,
+            marker="o",
+            markersize=6,
+            markeredgecolor="white",
+            markeredgewidth=1.5,
+            zorder=3,
+        )
+        for row in t.itertuples():
+            ax.annotate(
+                fmt.format(getattr(row, key)),
+                (row.exp_profit / 1e3, row.worst5_profit / 1e3),
+                xytext=(5, 5),
+                textcoords="offset points",
+                fontsize=8,
+                color=QUIET,
+            )
+        end = t.iloc[0]
+        ax.annotate(
+            family,
+            (end.exp_profit / 1e3, end.worst5_profit / 1e3),
+            xytext=(-8, -14),
+            textcoords="offset points",
+            fontsize=10,
+            color=INK,
+            ha="right",
+            fontweight="bold",
+        )
+    keep = baselines[~baselines["policy"].str.startswith("Two-stage")]
+    ax.scatter(keep["exp_profit"] / 1e3, keep["worst5_profit"] / 1e3, color=GREY, s=36, zorder=2)
+    for row in keep.itertuples():
+        ax.annotate(
+            row.policy,
+            (row.exp_profit / 1e3, row.worst5_profit / 1e3),
+            xytext=(5, -11),
+            textcoords="offset points",
+            fontsize=8,
+            color=QUIET,
+        )
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(GRID)
+    ax.tick_params(colors=QUIET, labelsize=9, length=0)
+    ax.grid(color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.set_xlabel("Expected profit per quarter ($K)", color=QUIET, fontsize=9)
+    ax.set_ylabel("Profit in the worst 5% of quarters ($K)", color=QUIET, fontsize=9)
+    ax.set_title(
+        "Protection bought per dollar of expected profit: CVaR vs a share cap",
+        loc="left",
+        fontsize=11,
+        color=INK,
+    )
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)

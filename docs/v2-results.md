@@ -88,3 +88,43 @@ the model look $5K better or worse than it is. Every result below is out of samp
 4. **Information is worth 7 times more than optimisation here.** EVPI ($16.1K) is seven times VSS ($2.3K). A
    better quarterly forecast, or a contract that can be adjusted mid-quarter, is worth far more than a smarter
    solver. This links back to the forecasting engine.
+
+## M4: CVaR vs a share cap
+
+`python -m supplier_allocation.frontier` (about 23 minutes) → `results/v2_frontier.csv`,
+`docs/figures/v2_frontier.png`
+
+Both protections are applied to the two-stage model on the same 200-scenario sample. The CVaR sweep puts weight λ on
+CVaR95 of the loss. The share-cap sweep keeps the risk-neutral objective and caps any supplier at α of an item. Every
+solution is scored on the same 10,000 out-of-sample quarters.
+
+![CVaR vs share cap frontier](figures/v2_frontier.png)
+
+| Policy | Expected profit | Worst-5% profit | Fill rate | Units contracted |
+| --- | ---: | ---: | ---: | ---: |
+| Risk-neutral (λ = 0) | $107.9K | $64.5K | 92.7% | 157.4K |
+| CVaR λ = 0.1 | $107.8K | $65.4K | 92.4% | 153.8K |
+| CVaR λ = 0.25 | $107.5K | $65.6K | 92.2% | 151.3K |
+| CVaR λ = 0.5 | $106.1K | **$67.0K** | 90.6% | 136.4K |
+| CVaR λ = 0.9 | $100.5K | $66.4K | 89.0% | 125.2K |
+| Cap 80% | $107.7K | $63.6K | 93.5% | 164.2K |
+| Cap 60% | $107.5K | $62.8K | 93.6% | 165.7K |
+| Cap 50% | $105.4K | $61.1K | 93.6% | 164.8K |
+| Cap 40% | $100.3K | $55.7K | 93.9% | 165.9K |
+
+**Findings**
+
+1. **At equal expected profit, CVaR protects the bad quarters and a share cap does not.** CVaR λ = 0.25 and a 60% cap
+   both give up about $0.4K of expected profit. CVaR raises worst-5% profit by $1.1K, while the cap lowers it by
+   $1.7K. Every cap from 80% to 40% makes the worst quarters worse.
+2. **The bad quarters are low-demand quarters, not supplier failures.** CVaR protects them by contracting less
+   (157K → 136K units at λ = 0.5), so less stock is left over when demand falls short. A share cap does the opposite:
+   it spreads more volume over more suppliers. That guards against the smaller risk and raises the overstock.
+3. **Protection has a service cost.** CVaR λ = 0.5 lifts worst-5% profit by $2.5K but cuts the fill rate from 92.7%
+   to 90.6%. Caps raise fill to 93.6–93.9%. The right λ depends on what a stock-out costs beyond lost revenue
+   (goodwill, penalties), which this model does not price.
+4. **Above λ = 0.5 the frontier turns back.** With 200 scenarios the 5% tail is only 10 scenarios, so a heavy CVaR
+   weight overfits them: out of sample, both profits fall. λ between 0.1 and 0.5 is the useful range.
+5. **Recommendation:** use λ = 0.1 to 0.25 as the default. It gains $0.8–1.1K of worst-quarter profit for $0.1–0.4K
+   of expected profit, and fill drops by under a point. Use a cap only where a contract or regulation demands it, and
+   price it with this chart.
