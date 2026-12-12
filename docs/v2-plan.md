@@ -1,6 +1,6 @@
 # v2 plan: risk-aware sourcing
 
-Status: proposal for review. Nothing in `src/` changes in this PR.
+Status: done, shipped as v2.0.0. Results are in [v2-results.md](v2-results.md).
 
 v1 answers "how should we split one known order across suppliers?" with a deterministic MILP. It treats risk with a
 single share cap α: no supplier gets more than α of a product. v2 asks the question a buyer actually faces when

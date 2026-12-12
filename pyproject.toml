@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "supplier-allocation"
-version = "1.0.0"
-description = "Supplier selection and order allocation with quantity discounts, capacity and risk limits (MILP)."
+version = "2.0.0"
+description = "Risk-aware supplier contracts: two-stage stochastic MILP with CVaR under uncertain demand and supplier disruptions."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Arshdeep Singh" }]
