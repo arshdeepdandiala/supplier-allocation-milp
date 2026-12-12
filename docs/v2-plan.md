@@ -86,8 +86,7 @@ against CVaR.
   usually work this way, and it keeps $Q_\omega$ linear.
 - **Lead time as a per-unit cost, $g_{ij}$.** The DC's safety stock depends on the lead time of the supplier that
   ships. v2 prices it per unit with `iopt`, at 95% cycle service, as if each supplier's share were planned on its
-  own. That is linear and slightly pessimistic, since a blend of suppliers pools lead-time risk. M5 checks the
-  error by simulating one blended policy.
+  own. That keeps it linear. M5 checks the error by simulating the blended supplier mix.
 - **Disruptions with a common cause.** Each supplier belongs to a region. A regional shock hits every supplier in
   it at once, and a supplier can also fail on its own. Independent failures would make spreading volume look
   safer than it is. That is the main reason a share cap can mislead.

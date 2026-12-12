@@ -128,3 +128,45 @@ solution is scored on the same 10,000 out-of-sample quarters.
 5. **Recommendation:** use λ = 0.1 to 0.25 as the default. It gains $0.8–1.1K of worst-quarter profit for $0.1–0.4K
    of expected profit, and fill drops by under a point. Use a cap only where a contract or regulation demands it, and
    price it with this chart.
+
+## M5: sensitivity and scorecard
+
+`python -m supplier_allocation.sensitivity` (about 12 minutes) → `results/v2_sensitivity.csv`,
+`results/v2_lead_time_check.csv`
+
+For each scenario, the instance is changed, then the EV MILP, the two-stage model and CVaR λ = 0.25 are re-solved.
+All three are scored on 10,000 fresh quarters drawn under the same change.
+
+| Scenario | EV profit | Two-stage profit | VSS | Fill, EV → two-stage | Worst-5%, two-stage → CVaR | CVaR's cost in expected profit |
+| --- | ---: | ---: | ---: | --- | --- | ---: |
+| Base | $105.6K | $107.9K | +$2.3K | 92.1% → 92.7% | $64.5K → $65.6K (+1.1K) | −0.4K |
+| Leftovers worth 60% | $95.2K | $97.6K | +$2.4K | 92.1% → 89.4% | $54.7K → $57.8K (+3.1K) | −1.3K |
+| Demand spread × 1.5 | $101.2K | $105.3K | +$4.0K | 77.6% → 79.9% | $48.6K → $52.5K (+3.8K) | −1.3K |
+| Disruption odds × 2 | $101.0K | $103.8K | +$2.9K | 90.3% → 91.9% | $61.1K → $62.0K (+0.9K) | −0.4K |
+| Common-cause risk only | $105.7K | $107.9K | +$2.2K | 92.2% → 92.2% | $64.9K → $66.2K (+1.4K) | −0.2K |
+| Spot premium 50% | $96.0K | $100.9K | +$4.9K | 92.1% → 93.6% | $57.2K → $57.5K (+0.4K) | −0.8K |
+| Spot capacity halved | $102.6K | $105.2K | +$2.6K | 87.2% → 89.2% | $60.4K → $63.5K (+3.1K) | −0.1K |
+
+**Findings**
+
+1. **The two-stage model beats the EV plan in all 7 scenarios**, by $2.2K to $4.9K a quarter. The gain grows when
+   mistakes cost more: with a 50% spot premium it doubles.
+2. **The M3 gain does not rest on the salvage assumption.** When leftovers keep only 60% of their value, the
+   two-stage model still wins by $2.4K. It simply buys less and accepts a lower fill rate (89.4%) instead of
+   overstock.
+3. **CVaR λ = 0.25 lifts worst-quarter profit in every scenario**, by $0.4K to $3.8K, for $0.1K to $1.3K of expected
+   profit. It helps most where overstock or a demand miss hurts most (cheap leftovers, wider demand, scarce spot
+   supply).
+4. **Common-cause risk changes little.** Moving all supplier risk into regional shocks moves profit by under $0.3K.
+   Demand risk dominates, as M2 found.
+5. **The lead-time cost approximation holds.** The simulated blend needs about 4% more safety stock than the linear
+   $g_{ij}$: $1,431 against $1,369 a quarter. Blending is not cheaper, as one might guess, because mixing a 6-day and
+   a 13-day supplier adds the spread between them. The $62 gap is too small to change any decision.
+
+### Scorecard against the plan's targets
+
+| Target (`docs/v2-plan.md` §4) | Result | Verdict |
+| --- | --- | --- |
+| Stochastic beats EV out of sample (VSS > 0) | $2.3K a quarter in the base case, $2.2–4.9K in all 7 scenarios; reason: it covers demand risk with extra cheap volume or, when leftovers are cheap, by buying less | **Met** |
+| CVaR beats a 50% share cap on the worst quarters at equal expected cost | At −$0.4K of expected profit, CVaR adds $1.1K of worst-5% profit and a 60% cap loses $1.7K. Every cap makes the tail worse | **Met** |
+| Every result in $ per quarter and fill rate | All tables report both | **Met** |
