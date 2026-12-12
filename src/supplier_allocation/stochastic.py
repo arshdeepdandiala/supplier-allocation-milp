@@ -6,11 +6,11 @@ Second stage (each scenario w): buy spot s_jw, lose u_jw, carry leftovers e_jw.
 Names follow ``docs/v2-plan.md``; constraint numbers (2)-(10) refer to it.
 
     min  sum_i f_i y_i + sum g_ij x_ijk + (1 - lam) sum_w p_w Q_w
-         + lam (eta + 1/(1 - gamma) sum_w p_w v_w)
+         + lam (eta + 1/(1 - gamma) sum_w p_w w_w)
     Q_w = sum c_ijk a_iw x_ijk + sum_j (cs_j s_jw + b_j u_jw + (h_j - salv_j) e_jw)
     (8)  sum_i a_iw X_ij + s_jw + u_jw - e_jw = d_jw
     (9)  s_jw <= spot cap_j
-    (10) v_w >= Q_w - sum_j b_j d_jw - eta        (CVaR of loss = -profit; M4)
+    (10) w_w >= Q_w - sum_j b_j d_jw - eta        (CVaR of loss = -profit; M4)
 
 With lam = 0 this is the risk-neutral model of M3.
 """
@@ -72,7 +72,7 @@ def build_two_stage(
     m.e = pyo.Var(m.J, m.W, domain=pyo.NonNegativeReals)
     # CVaR helpers
     m.eta = pyo.Var(domain=pyo.Reals)
-    m.v = pyo.Var(m.W, domain=pyo.NonNegativeReals)
+    m.w = pyo.Var(m.W, domain=pyo.NonNegativeReals)
 
     def contracted(m, i, j):
         return sum(m.x[i, j, k] for k in tiers_of[(i, j)])
@@ -144,7 +144,7 @@ def build_two_stage(
     }
     # (10) CVaR on loss = Q_w - demand revenue_w (= -profit; first-stage costs are the same in
     # every scenario, so they sit outside)
-    m.cvar_cut = pyo.Constraint(m.W, rule=lambda m, w: m.v[w] >= m.Q[w] - revenue[w] - m.eta)
+    m.cvar_cut = pyo.Constraint(m.W, rule=lambda m, w: m.w[w] >= m.Q[w] - revenue[w] - m.eta)
 
     m.first_stage = pyo.Expression(
         expr=sum(b.fixed_cost[i] * m.y[i] for i in m.I)
@@ -152,11 +152,11 @@ def build_two_stage(
     )
     p = scen.prob
     m.expected_Q = pyo.Expression(expr=sum(p[w] * m.Q[w] for w in m.W))
-    m.cvar = pyo.Expression(expr=m.eta + sum(p[w] * m.v[w] for w in m.W) / (1 - gamma))
+    m.cvar = pyo.Expression(expr=m.eta + sum(p[w] * m.w[w] for w in m.W) / (1 - gamma))
     if lam == 0:
         m.obj = pyo.Objective(expr=m.first_stage + m.expected_Q, sense=pyo.minimize)
         m.eta.fix(0.0)
-        m.v.fix(0.0)
+        m.w.fix(0.0)
         m.cvar_cut.deactivate()
     else:
         m.obj = pyo.Objective(

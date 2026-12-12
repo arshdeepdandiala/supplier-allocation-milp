@@ -4,158 +4,248 @@
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-Order allocation across suppliers with quantity discounts, capacity and risk limits, formulated as a mixed-integer program.
+Risk-aware supplier contracts under uncertain demand and supplier disruptions: a two-stage stochastic MILP with
+CVaR, solved by sample average approximation in Pyomo and HiGHS.
 
-> **v2 in progress:** risk-aware sourcing with uncertain demand and supplier disruptions, a two-stage stochastic
-> MILP with CVaR. See the [v2 plan](docs/v2-plan.md) and [results so far](docs/v2-results.md).
+**Headline.** On 30 real Walmart food items, the stochastic contract plan earns **$8.0K more profit a quarter (+8%)**
+than a careful rule-following buyer and $2.3K more than a deterministic plan on mean demand, at a higher fill rate
+(**92.7% vs 92.4%**). Adding a small CVaR weight lifts the worst 5% of quarters by **$6.2K over the buyer**. A
+"always dual-source" share cap, the usual answer to supplier risk, makes those quarters *worse*.
+
+This is core repo 3 of a connected portfolio:
+
+| Repo | Role here |
+| --- | --- |
+| [demand-forecast-replenishment](https://github.com/arshdeepdandiala/demand-forecast-replenishment) | Forecasting engine. Its quantile contract gives each item's demand level. |
+| [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization) | Prices the safety stock a slow or unreliable supplier forces on the DC. |
+| **supplier-allocation-milp** (this repo) | Signs the quarterly contracts. |
+
+v1 (a single-cycle deterministic MILP with quantity discounts, capacity, quality and a share cap) is kept as it was
+in [docs/v1.md](docs/v1.md). v2 builds on that model.
 
 ## 1. Business problem
 
-A mid-size industrial distributor buys several product families from a pool of approved suppliers each purchasing cycle. Suppliers offer all-units quantity discounts (a bigger order lowers the price of every unit), but each has limited capacity, a minimum order quantity, a fixed cost to place and manage an order, and a different defect rate. Buyers today send most volume to whoever quotes the lowest unit price, which leaves money on the table at the discount breaks and concentrates risk in one supplier.
+A grocery distributor's DC signs quarterly contracts for its top food items with a pool of approved suppliers. Each
+supplier quotes all-units discount tiers and has a capacity, a lead time and a defect rate, and some quarters it
+ships only part of the order (a plant outage, a regional storm, a port strike). When contracted supply falls short
+the buyer pays a premium on the spot market, or the shelf goes empty and the sale is lost. Leftover stock sells next
+quarter at a discount.
 
-**Question:** how much of each product should we order from each supplier to minimize total purchasing cost, while meeting demand, staying within supplier capacity, keeping average quality acceptable, and never relying on one supplier for more than a set share of any product?
+**Question:** how much of each item should we contract from each supplier to maximise expected quarterly profit,
+and what does it cost to protect the worst quarters?
 
 ## 2. Mathematical formulation
 
-Single purchasing cycle, deterministic demand. One mixed-integer linear program.
+Two-stage stochastic MILP. **First stage (now):** choose suppliers, discount tiers and contracted quantities.
+**Second stage (each scenario ω):** demand and each supplier's delivered share are revealed, then the buyer buys spot,
+loses sales or carries leftovers. Full derivation and modelling notes: [docs/v2-plan.md](docs/v2-plan.md).
 
-### Sets
+### Sets and parameters
 
 | Symbol | Meaning |
 | --- | --- |
-| $I$ | suppliers, indexed by $i$ |
-| $J$ | products, indexed by $j$ |
-| $K_{ij}$ | price tiers that supplier $i$ offers for product $j$, indexed by $k$ |
-
-### Parameters
-
-| Symbol | Meaning | Unit |
-| --- | --- | --- |
-| $d_j$ | demand for product $j$ this cycle | units |
-| $c_{ijk}$ | unit price of product $j$ from supplier $i$ in tier $k$ | \$/unit |
-| $L_{ijk}, U_{ijk}$ | lower and upper order quantity of tier $k$ (the first tier's $L$ is the minimum order quantity) | units |
-| $\mathit{cap}_{ij}$ | capacity of supplier $i$ for product $j$ | units |
-| $f_i$ | fixed cost of using supplier $i$ this cycle (ordering, freight minimum, admin) | \$ |
-| $q_i$ | defect rate of supplier $i$ | fraction |
-| $\bar{q}_j$ | maximum allowed average defect rate for product $j$ | fraction |
-| $h_j$ | cost of holding one unit of product $j$ bought beyond demand until it is used | \$/unit |
-| $\beta$ | maximum purchase as a multiple of demand, e.g. 1.25 | ratio |
-| $\alpha$ | maximum share of any product's purchase from one supplier | fraction |
+| $I$, $J$, $K_{ij}$ | suppliers, items, price tiers of supplier $i$ for item $j$ |
+| $\Omega$, $p_\omega$ | scenarios and their probabilities ($1/N$ under SAA, $N = 200$) |
+| $d_{j\omega}$ | quarterly demand of item $j$ in scenario $\omega$ |
+| $a_{i\omega} \in [0,1]$ | share of supplier $i$'s contracted quantity that arrives in $\omega$ |
+| $c_{ijk}$, $f_i$ | contract unit price in tier $k$; fixed cost of using supplier $i$ for the quarter |
+| $g_{ij}$ | safety-stock cost per unit contracted from $i$, from its lead-time mean and spread |
+| $c^s_j$, $\bar s_j$ | spot price ($1.25\times$ the best list price) and spot capacity |
+| $b_j$ | shelf price, charged per lost sale |
+| $h_j$, $v_j$ | holding cost and salvage value per leftover unit |
+| $\lambda$, $\gamma$ | weight on risk and CVaR level ($\gamma = 0.95$: the worst 5% of quarters) |
 
 ### Decision variables
 
-| Symbol | Meaning |
-| --- | --- |
-| $x_{ijk} \ge 0$ | units of product $j$ bought from supplier $i$ at tier $k$ |
-| $z_{ijk} \in \{0,1\}$ | 1 if the order of product $j$ to supplier $i$ falls in tier $k$ |
-| $y_i \in \{0,1\}$ | 1 if supplier $i$ receives any order this cycle |
-| $e_j \ge 0$ | units of product $j$ bought beyond demand (over-buying to reach a cheaper tier) |
+First stage: $x_{ijk} \ge 0$ units contracted, $z_{ijk} \in \{0,1\}$ tier chosen, $y_i \in \{0,1\}$ supplier used.
+Second stage: spot buys $s_{j\omega}$, lost sales $u_{j\omega}$, leftovers $e_{j\omega}$. CVaR helpers: $\eta$ (the
+value at risk) and $w_\omega \ge 0$.
 
 ### Objective
 
-Minimize purchase cost, fixed supplier costs, and the holding cost of any over-buying:
+Cost in scenario $\omega$. Contract units are paid for only when they arrive:
 
 ```math
-\min \; \sum_{i \in I} \sum_{j \in J} \sum_{k \in K_{ij}} c_{ijk}\, x_{ijk} \;+\; \sum_{i \in I} f_i\, y_i \;+\; \sum_{j \in J} h_j\, e_j
+Q_\omega = \sum_{i,j,k} c_{ijk}\, a_{i\omega}\, x_{ijk} + \sum_j \big(c^{s}_j s_{j\omega} + b_j u_{j\omega} + (h_j - v_j)\, e_{j\omega}\big)
+```
+
+```math
+\min \; \sum_i f_i y_i + \sum_{i,j,k} g_{ij} x_{ijk}
++ (1-\lambda) \sum_\omega p_\omega Q_\omega
++ \lambda \Big(\eta + \frac{1}{1-\gamma} \sum_\omega p_\omega w_\omega\Big)
 ```
 
 ### Constraints
 
 ```math
 \begin{aligned}
-&\text{(1) Demand} && \textstyle\sum_{i}\sum_{k} x_{ijk} = d_j + e_j && \forall j \\
-&\text{(1b) Over-buy limit} && e_j \le (\beta - 1)\, d_j && \forall j \\
-&\text{(2) Tier bounds} && L_{ijk}\, z_{ijk} \le x_{ijk} \le \tilde{U}_{ijk}\, z_{ijk} && \forall i,j,k \\
-&\text{(3) One tier per order} && \textstyle\sum_{k} z_{ijk} \le 1 && \forall i,j \\
-&\text{(4) Capacity} && \textstyle\sum_{k} x_{ijk} \le \mathit{cap}_{ij} && \forall i,j \\
-&\text{(5) Supplier activation} && z_{ijk} \le y_i && \forall i,j,k \\
-&\text{(6) Diversification} && \textstyle\sum_{k} x_{ijk} \le \alpha\, (d_j + e_j) && \forall i,j \\
-&\text{(7) Quality} && \textstyle\sum_{i}\sum_{k} q_i\, x_{ijk} \le \bar{q}_j\, (d_j + e_j) && \forall j
+&\text{(2) Tier bounds} && L_{ijk}\, z_{ijk} \le x_{ijk} \le \tilde U_{ijk}\, z_{ijk} && \forall i,j,k \\
+&\text{(3) One tier per order} && \textstyle\sum_k z_{ijk} \le 1 && \forall i,j \\
+&\text{(4) Capacity} && \textstyle\sum_k x_{ijk} \le \mathit{cap}_{ij} && \forall i,j \\
+&\text{(5) Activation} && z_{ijk} \le y_i && \forall i,j,k \\
+&\text{(7) Quality} && \textstyle\sum_{i,k} q_i\, x_{ijk} \le \bar q_j \sum_{i,k} x_{ijk} && \forall j \\
+&\text{(8) Balance} && \textstyle\sum_{i,k} a_{i\omega} x_{ijk} + s_{j\omega} + u_{j\omega} - e_{j\omega} = d_{j\omega} && \forall j, \omega \\
+&\text{(9) Spot capacity} && s_{j\omega} \le \bar s_j && \forall j, \omega \\
+&\text{(10) CVaR on loss} && w_\omega \ge Q_\omega - \textstyle\sum_j b_j d_{j\omega} - \eta && \forall \omega
 \end{aligned}
 ```
 
-where $\tilde{U}_{ijk} = \min(U_{ijk},\ \mathit{cap}_{ij},\ \alpha \beta d_j)$, the most any one supplier can be asked for.
+Constraints (2)–(5) and (7) are v1's. The v1 share cap (6), $\sum_k x_{ijk} \le \alpha \sum_{i,k} x_{ijk}$, is optional
+so it can be compared with CVaR.
 
 ### Modelling choices
 
-- **All-units discounts as a multiple-choice model.** Each order picks at most one tier (3), and the tier's binary switches its quantity range on (2). Because the price applies to every unit, cost stays linear in $x_{ijk}$ once the tier is fixed.
-- **Tight big-M.** The upper bound in (2) plays the role of big-M. Using $\tilde{U}_{ijk}$, the smallest bound the other constraints already imply, instead of an arbitrary large number gives a tighter LP relaxation, so branch-and-bound proves optimality faster.
-- **Disaggregated activation.** (5) links each tier binary to $y_i$ one by one rather than through a single $\sum x \le M y_i$ constraint. It adds rows but gives a much stronger relaxation, which is the usual trade-off in facility-location-style models.
-- **Minimum order quantity for free.** The first tier's lower bound $L_{ij1}$ is the MOQ, so (2) and (3) together say "order nothing, or at least the MOQ" without an extra constraint.
-- **Over-buying to reach a tier.** With all-units discounts, buying 1,000 units at a lower price can cost less than 950 at a higher one. The excess $e_j$ makes that trade-off visible: it is worth it only while the price saving beats the holding cost $h_j e_j$, and $\beta$ stops the model stockpiling. Shortages and backorders are out of scope.
-- **Linear shares and quality.** (6) and (7) are ratios to the total purchase $d_j + e_j$, multiplied through so they stay linear even though $e_j$ is a variable.
-- **One share cap.** A single $\alpha$ for all products keeps the data simple; the sensitivity analysis sweeps it from 1.0 down to 0.4 to show the price of diversification. Per-product caps are a one-line change ($\alpha \to \alpha_j$).
+- **CVaR on loss, not on cost** (Rockafellar and Uryasev, 2000). Loss is $Q_\omega$ minus the revenue of the
+  quarter's demand, so it is −profit. A high-demand quarter costs more but earns more; CVaR on cost would hedge
+  against the best quarters. The linear form keeps the model a MILP, and sweeping λ traces the frontier a category
+  manager signs off on.
+- **Pay on arrival.** Undelivered contract units are not paid for, which is how grocery contracts usually work and
+  keeps $Q_\omega$ linear in $x$.
+- **Disruptions with a common cause.** Each supplier sits in one of 3 regions. A regional shock hits all suppliers
+  in it, and each can also fail alone. Independent failures would make spreading volume look safer than it is.
+- **Lead time as a per-unit cost.** $g_{ij} = h_j \cdot 1.645\sqrt{(7+L_i)\sigma_d^2 + \mu_d^2\sigma_{L_i}^2}\,/\,\bar d_j$,
+  the safety stock of weekly call-offs at 95% cycle service (Vandeput, *Inventory Optimization: Models and
+  Simulations*, ch. 6). It stays linear by pricing each supplier's share on its own. A simulation of the blended
+  mix checks the error (section 5).
+- **Extensive form, no decomposition.** 200 scenarios × 30 items is about 18,000 second-stage variables and about 480 binaries.
+  HiGHS solves it in about 40 s, so Benders would add code without adding speed.
+- **Every number out of sample.** Policies are optimised on 200 scenarios and scored on 10,000 fresh ones. The
+  in-sample objective has a $4K spread between samples, which is larger than the effect being measured.
 
-### Baseline (current practice)
+### Data
 
-For each product, rank suppliers by their lowest-tier unit price and fill demand from the cheapest one until its capacity runs out, then the next. The baseline buys exactly the demand and ignores fixed costs, discount breaks, the share cap and quality. It is scored with the same cost function, and its constraint violations are reported.
+- **Items and demand are real:** the top 30 FOODS_3 steady sellers by CA revenue in Walmart M5. Each quarter's
+  demand level comes from the forecasting engine's contract (`forecasts/quantiles.csv.gz`). The spread comes from the
+  history of quarter-ahead forecast errors, because the engine's 10-day spread scaled to a quarter covered only 33%
+  of hold-out quarters at the 90% level. Lognormal, with one common factor (ρ = 0.16). On three hold-out quarters
+  the 50/80/90% intervals hold 54/80/90% of actuals.
+- **Suppliers are synthetic** (8 suppliers, 3 regions, 157 offers), from a seeded generator documented in
+  [data/README.md](data/README.md). Cheaper suppliers are farther away, slower, less reliable and lower quality. No
+  employer data is used.
+
+### Baselines
+
+1. **Careful buyer:** v1's rule-following buyer. Only suppliers that meet the quality target, cheapest first, at most
+   50% of an item per supplier.
+2. **EV MILP:** the v1 model on mean demand with full delivery. This is what a deterministic planner signs.
+3. **EV MILP + 50% cap:** the usual "always dual-source" answer to supplier risk.
 
 ### Symbols in code
 
-| Formulation | Code (`model.py`) |
+| Formulation | Code (`stochastic.py`) |
 | --- | --- |
-| $I, J, K_{ij}$ | `m.I`, `m.J`, `m.IJK` |
 | $x_{ijk}, z_{ijk}, y_i$ | `m.x[i, j, k]`, `m.z[i, j, k]`, `m.y[i]` |
-| $e_j$ | `m.e[j]` |
-| $d_j, c_{ijk}, f_i, h_j$ | `m.d[j]`, `m.c[i, j, k]`, `m.f[i]`, `m.h[j]` |
-| $\alpha, \beta$ | `m.alpha`, `m.beta` |
+| $s_{j\omega}, u_{j\omega}, e_{j\omega}$ | `m.s[j, w]`, `m.u[j, w]`, `m.e[j, w]` |
+| $\eta, w_\omega$ | `m.eta`, `m.w[w]` |
+| $\lambda, \gamma$ | `lam`, `gamma` arguments of `build_two_stage` |
+| $Q_\omega$ | `m.Q[w]` |
+| $g_{ij}$ | `Instance.unit_extra`, built by `leadtime.py` |
 
 ## 3. Approach and solver choice
 
-- **Pyomo + HiGHS.** Pyomo keeps the model readable and solver-neutral; HiGHS is a free, fast MILP solver that ships as a pip package, so CI needs no licence. Switching to Gurobi is one argument: `solve(inst, solver="gurobi")`.
-- **Size.** The base instance (6 suppliers, 4 products, 21 supplier-product offers, 3 price tiers) has 60 binary variables and solves to proven optimality in under 0.1 s. The tight big-M and disaggregated activation constraints keep the LP relaxation strong, which is what keeps branch-and-bound short.
-- **Two baselines.** *Cheapest first* is what a buyer does with no rules: fill demand from the lowest list price. *Careful buyer* follows the rules by hand: it only uses suppliers whose own defect rate meets the target, buys cheapest first, and stops each supplier at the share cap. Both are scored by the same function (`evaluate_allocation`) as the MILP.
+- **Pyomo + HiGHS** (`appsi_highs`). Free, pip-installable, and the same model runs on Gurobi by changing the
+  solver name.
+- **Sample size by experiment, not by habit.** Five independent samples were solved at N = 50, 100, 200 and 400. The
+  out-of-sample cost stops improving at N = 200, where the five solutions agree within $0.1K.
+- **Second stage in closed form for scoring.** Given a contract plan and one scenario, the best recourse is a simple
+  rule (use spot up to capacity if it is cheaper than losing the sale, otherwise lose it). `evaluate.py` scores
+  10,000 scenarios with NumPy in a second, instead of solving 10,000 LPs.
+- **v1 model rebuilt for scale.** v1 summed constraints by scanning every key, which is quadratic. Index maps make
+  the 30-item deterministic model build and solve in about 1 s.
 
 ## 4. Results
 
-![Policy comparison](docs/figures/policy_comparison.png)
+All figures are per quarter, scored on 10,000 out-of-sample quarters. One quarter is about 145,000 units and $275K
+of purchases at list price.
 
-| Policy | Total cost | Suppliers used | Rules broken |
-| --- | ---: | ---: | ---: |
-| Cheapest first | $621,308 | 2 | 8 (share cap and quality on every product) |
-| Careful buyer | $708,465 | 2 | 0 |
-| **MILP** | **$663,159** | 4 | 0 |
+| Policy | Expected cost | Expected profit | Profit in the worst 5% | Fill rate | Suppliers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Careful buyer (50% cap) | $291.9K | $99.9K | $59.4K | 92.4% | 7 |
+| EV MILP | $286.2K | $105.6K | $65.7K | 92.1% | 6 |
+| EV MILP + 50% cap | $289.7K | $102.1K | $62.7K | 92.3% | 6 |
+| **Two-stage SAA** | **$283.9K** | **$107.9K** | $64.5K | **92.7%** | 4 |
+| **Two-stage + CVaR λ = 0.25** | $284.3K | $107.5K | **$65.6K** | 92.2% | 4 |
 
-- **The MILP saves $45,306 (6.4%) against a rule-following buyer.** It gets there by blending: it buys part of each product from S5, the cheapest but lowest-quality supplier, and balances it with high-quality volume so the *average* defect rate stays at 3%. The careful buyer cannot do that by hand, so it drops S5 entirely.
-- **Cheapest first is cheaper, but only because it breaks the rules.** Putting 62% to 70% of every product on S5 gives a 4% defect rate against a 3% target.
-- It also uses the discount breaks the baselines ignore. Several orders sit right on a limit: S2's 800 units of P1 is exactly where its second price tier starts. It pays $3,100 more in fixed costs than the careful buyer to use four suppliers instead of two.
+![CVaR vs share cap frontier](docs/figures/v2_frontier.png)
+
+1. **Business impact: +$8.0K profit a quarter (about $32K a year) on 30 items, with fill rate up from 92.4% to
+   92.7%,** against a careful buyer. The deterministic MILP alone recovers $5.7K of that. Modelling the uncertainty
+   adds $2.3K more (the value of the stochastic solution, VSS = 0.8%).
+2. **A deterministic plan is 11% too optimistic.** The EV plan expects to pay $257.1K and actually pays $286.2K,
+   because spot buys and lost sales only ever add cost. Budgets built on it miss.
+3. **The stochastic plan hedges by buying more cheap volume, not by spreading.** It contracts 8% more units from 4
+   suppliers (one or two per region) and lets leftovers carry over, which cuts spot buys by $7.5K.
+4. **The bad quarters are low-demand quarters.** Removing all supplier disruptions barely moves the worst 5%; fixing
+   demand at its mean removes most of it. CVaR protects them by contracting less, so less is left over. A share cap
+   does the opposite: at the same $0.4K of expected profit, CVaR adds $1.1K to the worst quarters and a 60% cap takes
+   $1.7K away. Every cap from 80% to 40% makes the tail worse.
+5. **Better information is worth 7 times better optimisation.** The expected value of perfect information is $16.1K a
+   quarter against a VSS of $2.3K. A tighter quarterly forecast, or a contract that can be adjusted mid-quarter, is
+   the bigger lever. That points back to the forecasting engine.
+
+**Recommendation:** sign the two-stage plan with λ = 0.1 to 0.25. It gains $0.8–1.1K of worst-quarter profit for
+$0.1–0.4K of expected profit, and fill drops by under a point. Use a share cap only where a contract or regulator
+requires one, and price it from the frontier above. Above λ = 0.5 the model overfits the 10 tail scenarios of a
+200-scenario sample.
+
+Details, every table and the SAA stability check: [docs/v2-results.md](docs/v2-results.md).
 
 ## 5. Sensitivity analysis
 
-![Share cap sweep](docs/figures/share_cap_sweep.png)
+Each scenario changes the instance, re-solves all three models, and scores them on 10,000 quarters drawn under the
+same change.
 
-**Share cap (price of diversification).** Tightening the cap from 100% to 60% costs the MILP only $2,656 (0.4%). Below 60% it gets expensive: a 40% cap costs $24,414 (3.7%) more than no cap. The MILP's advantage over the careful buyer grows as the cap tightens, from $45k to $56k.
+| Scenario | Two-stage gain over EV | Fill, EV → two-stage | CVaR λ = 0.25: worst-5% gain | CVaR's cost in expected profit |
+| --- | ---: | --- | ---: | ---: |
+| Base | +$2.3K | 92.1% → 92.7% | +$1.1K | −$0.4K |
+| Leftovers worth 60%, not 90% | +$2.4K | 92.1% → 89.4% | +$3.1K | −$1.3K |
+| Demand spread × 1.5 | +$4.0K | 77.6% → 79.9% | +$3.8K | −$1.3K |
+| Disruption odds × 2 | +$2.9K | 90.3% → 91.9% | +$0.9K | −$0.4K |
+| Common-cause risk only | +$2.2K | 92.2% → 92.2% | +$1.4K | −$0.2K |
+| Spot premium 50% | +$4.9K | 92.1% → 93.6% | +$0.4K | −$0.8K |
+| Spot capacity halved | +$2.6K | 87.2% → 89.2% | +$3.1K | −$0.1K |
 
-**Quality target (price of quality).**
-
-| Max average defect rate | MILP cost | Change vs 3% target |
-| --- | ---: | ---: |
-| 2.5% | $682,233 | +$19,074 |
-| 3.0% (base) | $663,159 | |
-| 3.5% | $642,051 | -$21,108 |
-| 4.0% | $626,085 | -$37,074 |
-| 5.0% | $626,085 | -$37,074 |
-
-Each half point of quality target is worth roughly $20k on this instance; above 4% the target stops binding. A 2% target is infeasible: no mix of the offered suppliers averages that low.
-
-All numbers are regenerated by `python -m supplier_allocation.analysis` (CSV files in `results/`).
+- **The stochastic plan wins in all 7 scenarios**, by $2.2K to $4.9K a quarter, and more when mistakes cost more.
+- **The gain does not depend on generous salvage.** With leftovers worth 60%, the model buys less and accepts lower
+  fill instead of overstock, and still wins by $2.4K.
+- **CVaR lifts the worst quarters in every scenario**, most where overstock or a demand miss hurts most.
+- **The lead-time cost approximation holds.** Simulating the blended supplier mix needs about 4% *more* safety stock
+  than the linear $g_{ij}$ ($1,431 vs $1,369 a quarter), because mixing a 6-day and a 13-day supplier adds the
+  spread between them. The $62 gap changes no decision.
 
 ## 6. Limitations and next steps
 
-- **Average quality, not lot quality.** Constraint (7) caps the *average* defect rate. If each lot must meet the spec on its own, the blending gain shrinks. A buyer should decide which rule matches the contract.
-- **One cycle, known demand.** No lead times, no demand uncertainty, no inventory carried between cycles. A multi-period or two-stage stochastic version is the natural extension.
-- **Synthetic data.** The generator (see `data/README.md`) ties lower prices to worse quality on purpose. The size of the saving depends on that trade-off.
-- **Excess units get no salvage credit.** Over-buying is charged full price plus holding cost, which is conservative (it did not pay off on the base instance).
-- **Next steps:** lot-level quality, supplier lead-time and on-time-delivery scores, and a small Streamlit page to change the share cap and quality target interactively.
+- **One quarter, one contract.** No multi-quarter contracts, no mid-quarter re-planning and no price uncertainty.
+  EVPI says re-planning is the most valuable extension.
+- **Synthetic suppliers.** The cheap-means-risky link is built into the generator, so the size of every supplier
+  effect depends on it. Demand is real.
+- **Stock-outs cost only lost revenue.** Goodwill and contract penalties are not priced, so the model's fill rate
+  (90–93%) is lower than many retailers would accept. A fill-rate floor or a penalty per lost unit is a one-line
+  change.
+- **Tail estimates rest on 10 scenarios.** The 5% tail of a 200-scenario sample is small. Larger λ needs more
+  scenarios, and then decomposition (Benders / L-shaped) starts to pay.
+- **Average quality, not lot quality**, as in v1.
+- **Next:** the multi-level production planner (core repo 4) and a Streamlit app that lets a buyer move λ and see
+  the frontier (core repo 5).
 
 ## 7. How to run
 
 ```bash
-git clone https://github.com/arshdeepdandiala/supplier-allocation-milp
-cd supplier-allocation-milp
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+git clone https://github.com/arshdeepdandiala/supplier-allocation-milp && cd supplier-allocation-milp
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-python -m supplier_allocation.analysis               # solve, compare, write results/ and charts
+python -m supplier_allocation.evaluate                  # baselines, a few seconds
+python -m supplier_allocation.saa                       # two-stage + SAA check (~16 min); also frontier (~23 min), sensitivity (~12 min)
 ```
 
-`pytest` runs the 23 tests, including small instances whose optimum is worked out by hand in the test comments.
+The v2 instance in `data/v2/` is committed. Rebuilding it from M5 needs the `engine` extra; see
+[data/README.md](data/README.md). `pytest` runs 60 tests, including small instances with hand-checked optima.
+
+## References
+
+- Rockafellar, R. T. and Uryasev, S. (2000). Optimization of conditional value-at-risk. *Journal of Risk* 2(3).
+- Birge, J. R. and Louveaux, F. (2011). *Introduction to Stochastic Programming*, 2nd ed., ch. 4 (VSS and EVPI).
+- Kleywegt, A., Shapiro, A. and Homem-de-Mello, T. (2002). The sample average approximation method for stochastic
+  discrete optimization. *SIAM Journal on Optimization* 12(2).
+- Vandeput, N. *Inventory Optimization: Models and Simulations*, ch. 6 (lead-time variability) and ch. 9 (demand
+  distributions).
