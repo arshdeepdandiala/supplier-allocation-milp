@@ -11,8 +11,10 @@ h_j * SS_ij; spread over the quarter's mean demand it is a cost per unit:
 
     g_ij = h_j * SS_ij / mean_quarter_j
 
-This treats each supplier's share as if it were planned on its own. That is linear and a little
-pessimistic: a blend of suppliers pools lead-time risk. M5 checks the error by simulation.
+This treats each supplier's share as if it were planned on its own, which keeps the model linear.
+A blend is not cheaper, as one might guess: mixing a 6-day and a 13-day supplier adds the spread
+between their lead times. M5 simulates the blended mix: the linear cost is about 4% low, about
+$60 a quarter on a total of $1.4K (``results/v2_lead_time_check.csv``).
 """
 
 from __future__ import annotations
