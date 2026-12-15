@@ -12,7 +12,7 @@ than a careful rule-following buyer and $2.3K more than a deterministic plan on 
 (**92.7% vs 92.4%**). Adding a small CVaR weight lifts the worst 5% of quarters by **$6.2K over the buyer**. A
 "always dual-source" share cap, the usual answer to supplier risk, makes those quarters *worse*.
 
-This is core repo 3 of a connected portfolio:
+This repo is part of a connected portfolio:
 
 | Repo | Role here |
 | --- | --- |
@@ -225,8 +225,8 @@ same change.
 - **Tail estimates rest on 10 scenarios.** The 5% tail of a 200-scenario sample is small. Larger λ needs more
   scenarios, and then decomposition (Benders / L-shaped) starts to pay.
 - **Average quality, not lot quality**, as in v1.
-- **Next:** the multi-level production planner (core repo 4) and a Streamlit app that lets a buyer move λ and see
-  the frontier (core repo 5).
+- **Next:** a spend and supplier scorecard view on synthetic data, where scorecard results set each supplier's
+  disruption risk in this model.
 
 ## 7. How to run
 
@@ -249,3 +249,7 @@ The v2 instance in `data/v2/` is committed. Rebuilding it from M5 needs the `eng
   discrete optimization. *SIAM Journal on Optimization* 12(2).
 - Vandeput, N. *Inventory Optimization: Models and Simulations*, ch. 6 (lead-time variability) and ch. 9 (demand
   distributions).
+
+## Related projects
+
+Sister repos: [demand-forecast-replenishment](https://github.com/arshdeepdandiala/demand-forecast-replenishment), [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization), [capacitated-lot-sizing](https://github.com/arshdeepdandiala/capacitated-lot-sizing). Portfolio and case studies: [arshdeepsingh.ca](https://arshdeepsingh.ca).

@@ -52,7 +52,7 @@ python -m supplier_allocation.suppliers             # suppliers.csv, regions.csv
 | --- | --- | --- |
 | Items | Top 30 FOODS_3 items by CA revenue in the year before the hold-out, among steady sellers | Quarterly contracts are for staples |
 | Steady seller | A sale at the CA DC in every 28-day window of the two history years, and no DC-wide outage (a week selling under 10% of normal) in the 8 weeks before the quarter | After an outage the engine's level reads the outage: FOODS_3_090 had a 30-day DC outage (with stray sales of 1 to 4 units) and its level fell from ~16,000 to 2,600 units a quarter |
-| Level | Engine 10-day mean at the quarter's first origin (2015-05-25), × 91/10 | The engine is the demand source for every core repo |
+| Level | Engine 10-day mean at the quarter's first origin (2015-05-25), × 91/10 | The engine is the demand source for every project in the portfolio |
 | Spread | Log error of a quarter-ahead level forecast (trailing 28-day mean × 91), weekly over the two history years; per-item sd shrunk 50% toward the median | The engine's 10-day spread scaled to 91 days covered only 33% of hold-out quarters at the 90% level |
 | Bias μ | Mean history log error, 0.104 | Learnt from history only |
 | Correlation ρ | Mean pairwise correlation of the history log errors, 0.16, one common factor | Items move together a little (season, store traffic) |
