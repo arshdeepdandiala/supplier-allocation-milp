@@ -170,3 +170,33 @@ All three are scored on 10,000 fresh quarters drawn under the same change.
 | Stochastic beats EV out of sample (VSS > 0) | $2.3K a quarter in the base case, $2.2–4.9K in all 7 scenarios; reason: it covers demand risk with extra cheap volume or, when leftovers are cheap, by buying less | **Met** |
 | CVaR beats a 50% share cap on the worst quarters at equal expected cost | At −$0.4K of expected profit, CVaR adds $1.1K of worst-5% profit and a 60% cap loses $1.7K. Every cap makes the tail worse | **Met** |
 | Every result in $ per quarter and fill rate | All tables report both | **Met** |
+
+## M7: Benders decomposition by scenario
+
+`python -m supplier_allocation.benders_study` (about an hour) → `results/benders_scaling.csv`,
+`docs/figures/benders_scaling.png`; `--tail` → `results/benders_tail.csv`. Design and reasoning:
+[v2-benders.md](v2-benders.md).
+
+![Benders vs extensive form solve time](figures/benders_scaling.png)
+
+| Scenarios N | Risk-neutral: extensive form | Risk-neutral: Benders | CVaR λ = 0.25: extensive form | CVaR λ = 0.25: Benders |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 17 s | 11 s | 37 s | 81 s |
+| 200 | 34 s | 8 s | 40 s | 70 s |
+| 400 | 65 s | 6 s | 106 s | 105 s |
+| 800 | 182 s | 21 s | 476 s | 229 s |
+| 1,600 | 419 s | **10 s** | 1,167 s | 900 s (limit, 0.10% gap) |
+| 3,200 | | 10 s | | 900 s (limit, 0.33% gap) |
+| 6,400 | | 12 s | | |
+
+**Findings**
+
+1. **Risk-neutral, Benders is 42× faster at 1,600 scenarios** and its time does not grow with N (6–21 s up to 6,400).
+   Both methods reach the same objective within the 0.1% gap; Benders' lower bound certifies it.
+2. **With CVaR, Benders loses below 400 scenarios and is 2× faster at 800.** CVaR couples items within a scenario, so
+   its cuts are dense and one per scenario, and the master grows with N. Reported as found.
+3. **Cutting per item, not per scenario, was the key design choice.** The classic single-cut version was still 0.4%
+   from optimal after 600 s on 50 scenarios; cuts per item solve it in 13 s.
+4. **Larger samples remove M4's overfitting.** At N = 800, λ = 0.9 lifts worst-5% profit to $68.3K (vs $66.4K at
+   N = 200, where the frontier turned back), and λ = 0.5 earns $0.5K more expected profit for the same tail.
+
