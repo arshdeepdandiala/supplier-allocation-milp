@@ -173,6 +173,8 @@ class TwoStageResult:
     suppliers_used: list[str]
     solve_seconds: float
     mip_gap: float | None
+    model_objective: float | None = None  # the objective minimised (lam-weighted with CVaR)
+    build_seconds: float = 0.0  # Pyomo model build, which grows with the scenario count
 
 
 def solve_two_stage(
@@ -185,7 +187,9 @@ def solve_two_stage(
     mip_gap: float = 1e-3,
 ) -> TwoStageResult:
     """Build and solve with HiGHS."""
+    t_build = time.perf_counter()
     m = build_two_stage(inst, scen, lam, gamma, alpha)
+    build_seconds = time.perf_counter() - t_build
     opt = pyo.SolverFactory("appsi_highs")
     opt.config.time_limit = time_limit
     opt.config.mip_gap = mip_gap
@@ -197,7 +201,9 @@ def solve_two_stage(
     if term not in (TerminationCondition.optimal, TerminationCondition.maxTimeLimit) or not len(
         res.solution
     ):
-        return TwoStageResult(str(term), None, pd.DataFrame(columns=cols), [], seconds, None)
+        return TwoStageResult(
+            str(term), None, pd.DataFrame(columns=cols), [], seconds, None, None, build_seconds
+        )
     m.solutions.load_from(res)
     rows = [
         {
@@ -222,4 +228,6 @@ def solve_two_stage(
         suppliers_used=[i for i in m.I if pyo.value(m.y[i]) > 0.5],
         solve_seconds=seconds,
         mip_gap=gap,
+        model_objective=obj,
+        build_seconds=build_seconds,
     )
