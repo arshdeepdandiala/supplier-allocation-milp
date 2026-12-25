@@ -5,7 +5,8 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 Risk-aware supplier contracts under uncertain demand and supplier disruptions: a two-stage stochastic MILP with
-CVaR, solved by sample average approximation in Pyomo and HiGHS.
+CVaR, solved by sample average approximation in Pyomo and HiGHS, and by a Benders decomposition that scales to
+thousands of scenarios.
 
 **Headline.** On 30 real Walmart food items, the stochastic contract plan earns **$8.0K more profit a quarter (+8%)**
 than a careful rule-following buyer and $2.3K more than a deterministic plan on mean demand, at a higher fill rate
@@ -150,6 +151,11 @@ so it can be compared with CVaR.
 - **Second stage in closed form for scoring.** Given a contract plan and one scenario, the best recourse is a simple
   rule (use spot up to capacity if it is cheaper than losing the sale, otherwise lose it). `evaluate.py` scores
   10,000 scenarios with NumPy in a second, instead of solving 10,000 LPs.
+- **Benders decomposition for many scenarios** (`benders.py`, M7). The second stage is continuous and always
+  feasible, so the master MILP keeps the supplier and tier decisions and every scenario is priced in closed form.
+  Cuts are split by item for the expected cost and by scenario for CVaR. Risk-neutral, it solves 1,600 scenarios in
+  10 s against 419 s for the full MILP (42×) and stays near 10 s at 6,400. With CVaR it is slower below 400 scenarios
+  and 2× faster at 800. Design, dropped versions and the reasoning: [docs/v2-benders.md](docs/v2-benders.md).
 - **v1 model rebuilt for scale.** v1 summed constraints by scanning every key, which is quadratic. Index maps make
   the 30-item deterministic model build and solve in about 1 s.
 
@@ -186,7 +192,7 @@ of purchases at list price.
 **Recommendation:** sign the two-stage plan with λ = 0.1 to 0.25. It gains $0.8–1.1K of worst-quarter profit for
 $0.1–0.4K of expected profit, and fill drops by under a point. Use a share cap only where a contract or regulator
 requires one, and price it from the frontier above. Above λ = 0.5 the model overfits the 10 tail scenarios of a
-200-scenario sample.
+200-scenario sample; solved on 800 scenarios with Benders (M7), λ = 0.9 lifts worst-quarter profit to $68.3K instead.
 
 Details, every table and the SAA stability check: [docs/v2-results.md](docs/v2-results.md).
 
@@ -222,8 +228,9 @@ same change.
 - **Stock-outs cost only lost revenue.** Goodwill and contract penalties are not priced, so the model's fill rate
   (90–93%) is lower than many retailers would accept. A fill-rate floor or a penalty per lost unit is a one-line
   change.
-- **Tail estimates rest on 10 scenarios.** The 5% tail of a 200-scenario sample is small. Larger λ needs more
-  scenarios, and then decomposition (Benders / L-shaped) starts to pay.
+- **Tail estimates rest on 10 scenarios.** The 5% tail of a 200-scenario sample is small. The Benders solver (M7)
+  makes larger samples practical, but its CVaR master is heavier than the risk-neutral one, and HiGHS has no
+  lazy-constraint callback for branch-and-Benders-cut.
 - **Average quality, not lot quality**, as in v1.
 - **Next:** a spend and supplier scorecard view on synthetic data, where scorecard results set each supplier's
   disruption risk in this model.
@@ -236,15 +243,18 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -e ".[dev]"
 python -m supplier_allocation.evaluate                  # baselines, a few seconds
 python -m supplier_allocation.saa                       # two-stage + SAA check (~16 min); also frontier (~23 min), sensitivity (~12 min)
+python -m supplier_allocation.benders --scenarios 3200  # Benders, risk-neutral, about 10 s
 ```
 
 The v2 instance in `data/v2/` is committed. Rebuilding it from M5 needs the `engine` extra; see
-[data/README.md](data/README.md). `pytest` runs 60 tests, including small instances with hand-checked optima.
+[data/README.md](data/README.md). `pytest` runs 77 tests, including small instances with hand-checked optima and Benders checked against the extensive form.
 
 ## References
 
 - Rockafellar, R. T. and Uryasev, S. (2000). Optimization of conditional value-at-risk. *Journal of Risk* 2(3).
 - Birge, J. R. and Louveaux, F. (2011). *Introduction to Stochastic Programming*, 2nd ed., ch. 4 (VSS and EVPI).
+- Van Slyke, R. and Wets, R. (1969). L-shaped linear programs with applications to optimal control and stochastic
+  programming. *SIAM Journal on Applied Mathematics* 17(4).
 - Kleywegt, A., Shapiro, A. and Homem-de-Mello, T. (2002). The sample average approximation method for stochastic
   discrete optimization. *SIAM Journal on Optimization* 12(2).
 - Vandeput, N. *Inventory Optimization: Models and Simulations*, ch. 6 (lead-time variability) and ch. 9 (demand

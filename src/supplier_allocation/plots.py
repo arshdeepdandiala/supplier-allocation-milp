@@ -169,3 +169,69 @@ def plot_frontier(table: pd.DataFrame, baselines: pd.DataFrame, path: Path) -> N
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)
     plt.close(fig)
+
+
+def plot_benders_scaling(table: pd.DataFrame, path: Path, time_limit: float = 900.0) -> None:
+    """Solve time vs scenario count, Benders against the extensive form, one panel per lam."""
+    lams = sorted(table["lam"].unique())
+    fig, axes = plt.subplots(1, len(lams), figsize=(9, 3.6), dpi=200, sharey=True)
+    axes = [axes] if len(lams) == 1 else list(axes)
+    for ax, lam in zip(axes, lams, strict=True):
+        _style(ax)
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        for method, color, dy in (("Extensive form", ORANGE, 8), ("Benders", BLUE, -10)):
+            t = table[(table["lam"] == lam) & (table["method"] == method)].sort_values("n")
+            if t.empty:
+                continue
+            ax.plot(t["n"], t["seconds"], color=color, marker="o", markersize=4, linewidth=1.8)
+            done = t["status"].astype(str).str.contains("optimal")
+            ax.scatter(
+                t.loc[~done, "n"],
+                t.loc[~done, "seconds"],
+                s=60,
+                facecolors="white",
+                edgecolors=color,
+                zorder=3,
+                linewidths=1.5,
+            )
+            last = t.iloc[-1]
+            ax.annotate(
+                method,
+                (last["n"], last["seconds"]),
+                xytext=(6, dy),
+                textcoords="offset points",
+                va="center",
+                fontsize=10,
+                color=color,
+            )
+        ax.axhline(time_limit, color=QUIET, linewidth=0.8, linestyle=":")
+        ax.text(
+            table["n"].min(),
+            time_limit * 1.15,
+            f"{time_limit:.0f} s limit",
+            fontsize=9,
+            color=QUIET,
+        )
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ticks = [100, 400, 1600, 6400]
+        ax.set_xticks(ticks, [f"{t:,}" for t in ticks])
+        ax.set_xticks([], minor=True)
+        ax.set_yticks([10, 100, 1000], ["10", "100", "1,000"])
+        ax.set_yticks([], minor=True)
+        ax.set_xlim(70, 12000)
+        ax.set_xlabel("Scenarios N", color=QUIET, fontsize=10)
+        title = "Risk-neutral" if lam == 0 else f"CVaR, λ = {lam:g}"
+        ax.set_title(title, loc="left", fontsize=11, color=INK)
+    axes[0].set_ylabel("Seconds to a 0.1% gap", color=QUIET, fontsize=10)
+    fig.suptitle(
+        "Benders stays near 10 s without CVaR; with CVaR it pulls ahead from 800 scenarios",
+        x=0.01,
+        ha="left",
+        fontsize=12,
+        color=INK,
+    )
+    fig.text(0.01, 0.01, "Hollow marker: stopped at the time limit", fontsize=8, color=QUIET)
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.savefig(path)
+    plt.close(fig)
